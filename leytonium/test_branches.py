@@ -81,3 +81,50 @@ def test_drop_without_available_branch(repo, monkeypatch):
     with pytest.raises(SystemExit, match = 'No other available branch'):
         drop.main()
     assert 'topic' == common.thisbranch()
+
+@pytest.mark.parametrize('local, expected', [(True, 'stable'), (False, 'origin/stable')])
+def test_prepare_origin_head(repo, monkeypatch, local, expected):
+    from . import prepare
+    git.update_ref('refs/remotes/origin/stable', 'HEAD')
+    git.symbolic_ref('refs/remotes/origin/HEAD', 'refs/remotes/origin/stable')
+    if local:
+        git.branch('stable')
+    git.switch[print]('-c', 'topic')
+    common.addparents('topic', 'trunk')
+    monkeypatch.setattr('sys.argv', ['prepare'])
+    prepare.main()
+    assert expected == common.pb()
+    assert 'trunk' == common.pb('topic.bak')
+
+@pytest.mark.parametrize('args, expected', [([], 'trunk'), (['--base', 'release'], 'release')])
+def test_prepare_replays_in_order(repo, monkeypatch, args, expected):
+    from . import prepare
+    git.branch('release')
+    git.branch('parent')
+    git.switch[print]('-c', 'topic')
+    common.addparents('topic', 'parent')
+    for text in ['first', 'second']:
+        (repo / 'file').write_text(text)
+        git.add('file')
+        git.commit[print]('-m', text)
+    monkeypatch.setattr('sys.argv', ['prepare', *args])
+    prepare.main()
+    assert expected == common.pb()
+    assert 'second' == (repo / 'file').read_text()
+    assert ['second', 'first'] == git.log('--format=%s', f"{expected}..HEAD").splitlines()
+
+@pytest.mark.parametrize('base', ['missing', 'release'])
+def test_prepare_preflight_keeps_branch(repo, monkeypatch, base):
+    from . import prepare
+    git.branch('release')
+    git.switch[print]('-c', 'topic')
+    common.addparents('topic', 'trunk')
+    if base == 'release':
+        (repo / 'pending').touch()
+        git.add('pending')
+    monkeypatch.setattr('sys.argv', ['prepare', '--base', base])
+    with pytest.raises(SystemExit):
+        prepare.main()
+    assert 'topic' == common.thisbranch()
+    assert 'trunk' == common.pb()
+    assert 'topic.bak' not in common.AllBranches().names
