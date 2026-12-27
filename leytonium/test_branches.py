@@ -128,3 +128,13 @@ def test_prepare_preflight_keeps_branch(repo, monkeypatch, base):
     assert 'topic' == common.thisbranch()
     assert 'trunk' == common.pb()
     assert 'topic.bak' not in common.AllBranches().names
+
+def test_st_before_first_commit(tmp_path, monkeypatch, capfd):
+    from . import st
+    from unittest.mock import MagicMock
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(st, 'clear', MagicMock())
+    git.init[print]('-b', 'trunk')
+    (tmp_path / 'first.txt').touch()
+    st.main()
+    assert 'first.txt' in capfd.readouterr().out
