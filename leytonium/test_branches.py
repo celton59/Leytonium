@@ -56,3 +56,28 @@ def test_rename_preserves_existing_saved_commits(repo, monkeypatch):
     assert 'trunk' == common.thisbranch()
     assert ['old'] == common.savedcommits()
     assert 'previous\n' == (repo / '.pb' / 'new slammed').read_text()
+
+def test_drop_in_linked_worktree(repo, monkeypatch):
+    from . import drop
+    git.branch('z-spare')
+    (repo / '.git/info/exclude').write_text('.pb/\n')
+    linked = repo / 'linked'
+    git.worktree.add[print]('-b', 'topic', linked)
+    monkeypatch.chdir(linked)
+    common.addparents('topic', 'trunk')
+    (linked / 'subdir').mkdir()
+    monkeypatch.chdir(linked / 'subdir')
+    monkeypatch.setattr('sys.argv', ['drop', '-f'])
+    drop.main()
+    assert 'z-spare' == common.thisbranch()
+    assert 'topic' not in common.AllBranches().names
+    assert not (linked / '.pb/topic').exists()
+
+def test_drop_without_available_branch(repo, monkeypatch):
+    from . import drop
+    git.worktree.add[print]('-b', 'topic', repo / 'linked')
+    monkeypatch.chdir(repo / 'linked')
+    monkeypatch.setattr('sys.argv', ['drop', '-f'])
+    with pytest.raises(SystemExit, match = 'No other available branch'):
+        drop.main()
+    assert 'topic' == common.thisbranch()
